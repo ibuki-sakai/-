@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>出席ビジュアライザー</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f5f5f3;
+    --surface: #ffffff;
+    --surface-sub: #f0efec;
+    --border: rgba(0,0,0,0.10);
+    --border-strong: rgba(0,0,0,0.18);
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --accent: #2a78d6;
+    --accent-bg: #e6f1fb;
+    --accent-text: #185fa5;
+    --success-bg: #eaf3de;
+    --success-text: #3b6d11;
+    --danger-bg: #fcebeb;
+    --danger-text: #a32d2d;
+    --radius: 8px;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111110;
+      --surface: #1e1e1c;
+      --surface-sub: #252523;
+      --border: rgba(255,255,255,0.10);
+      --border-strong: rgba(255,255,255,0.18);
+      --text-primary: #f0efe8;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --accent: #3987e5;
+      --accent-bg: #0c2a4a;
+      --accent-text: #85b7eb;
+      --success-bg: #173404;
+      --success-text: #c0dd97;
+      --danger-bg: #501313;
+      --danger-text: #f7c1c1;
+      --grid: #2c2c2a;
+      --axis: #383835;
+    }
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif;
+    background: var(--bg);
+    color: var(--text-primary);
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+
+  .container {
+    max-width: 860px;
+    margin: 0 auto;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  h1 svg { opacity: 0.6; }
+
+  /* Drop zone */
+  .drop-zone {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 12px;
+    padding: 3rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    background: var(--surface);
+  }
+  .drop-zone:hover, .drop-zone.hover {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+  }
+  .drop-zone .icon { font-size: 40px; color: var(--text-muted); margin-bottom: 14px; }
+  .drop-zone .title { font-size: 16px; font-weight: 500; color: var(--text-primary); margin-bottom: 6px; }
+  .drop-zone .sub { font-size: 13px; color: var(--text-secondary); }
+  .drop-zone .link { color: var(--accent-text); text-decoration: underline; }
+  .drop-zone .hint { font-size: 12px; color: var(--text-muted); margin-top: 8px; }
+
+  .error-msg {
+    color: var(--danger-text);
+    font-size: 13px;
+    background: var(--danger-bg);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    margin-top: 10px;
+  }
+
+  /* Stats */
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin-bottom: 1.5rem;
+  }
+  .stat-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 0.5px solid var(--border);
+    padding: 14px 16px;
+  }
+  .stat-card .label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+  .stat-card .value { font-size: 24px; font-weight: 500; color: var(--text-primary); }
+  .stat-card .value small { font-size: 12px; color: var(--text-muted); margin-left: 4px; font-weight: 400; }
+
+  /* File info bar */
+  .file-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1.25rem;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .file-bar .name { font-size: 14px; font-weight: 500; }
+  .file-bar .meta { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  .btn-reset {
+    padding: 6px 14px;
+    border-radius: var(--radius);
+    border: 0.5px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .btn-reset:hover { background: var(--surface-sub); }
+
+  /* Tabs */
+  .card {
+    background: var(--surface);
+    border-radius: 12px;
+    border: 0.5px solid var(--border);
+    padding: 1.25rem 1.25rem 1.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .tab-bar {
+    display: flex;
+    border-bottom: 0.5px solid var(--border);
+    margin-bottom: 1.5rem;
+  }
+  .tab {
+    padding: 9px 18px;
+    font-size: 14px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    user-select: none;
+    transition: color 0.12s;
+  }
+  .tab:hover { color: var(--text-primary); }
+  .tab.active { color: var(--accent-text); border-bottom-color: var(--accent); font-weight: 500; }
+
+  /* Chart controls */
+  .chart-controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+    align-items: center;
+  }
+  .ctype-btn {
+    padding: 5px 14px;
+    border-radius: var(--radius);
+    border: 0.5px solid var(--border-strong);
+    background: var(--surface-sub);
+    color: var(--text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .ctype-btn:hover { background: var(--accent-bg); color: var(--accent-text); }
+  .ctype-btn.active { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent); font-weight: 500; }
+
+  .chart-wrap { position: relative; width: 100%; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; border: 0.5px solid var(--border); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    background: var(--surface-sub);
+    color: var(--text-secondary);
+    font-weight: 500;
+    text-align: left;
+    padding: 9px 12px;
+    border-bottom: 0.5px solid var(--border-strong);
+    white-space: nowrap;
+  }
+  td { padding: 8px 12px; border-bottom: 0.5px solid var(--border); color: var(--text-primary); white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  td.center { text-align: center; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .badge-yes { background: var(--success-bg); color: var(--success-text); }
+  .badge-no { background: var(--surface-sub); color: var(--text-muted); }
+
+  /* Rank bar */
+  .rank-bar-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--surface-sub);
+    margin-top: 5px;
+    overflow: hidden;
+  }
+  .rank-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+
+  footer {
+    margin-top: 2rem;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>
+    出席ビジュアライザー
+  </h1>
+
+  <div id="upload-area">
+    <div class="drop-zone" id="dropzone"
+      onclick="document.getElementById('fileInput').click()"
+      ondragover="onDragOver(event)"
+      ondragleave="onDragLeave(event)"
+      ondrop="onDrop(event)">
+      <div class="icon">📂</div>
+      <p class="title">ファイルをドラッグ＆ドロップ</p>
+      <p class="sub">または<span class="link">クリックして選択</span></p>
+      <p class="hint">対応形式: CSV / TSV / TXT / MD（日付＋名前リスト形式）</p>
+    </div>
+    <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.md" onchange="handleFile(this.files[0])" style="display:none">
+    <div id="error-box"></div>
+  </div>
+
+  <div id="result-area" style="display:none;">
+    <div class="file-bar">
+      <div>
+        <div class="name" id="file-name-label"></div>
+        <div class="meta" id="data-summary"></div>
+      </div>
+      <button class="btn-reset" onclick="reset()">↺ 別のファイルを開く</button>
+    </div>
+
+    <div class="stat-row" id="stat-row"></div>
+
+    <div class="card">
+      <div class="tab-bar">
+        <div class="tab active" onclick="switchTab('chart', this)">📊 グラフ</div>
+        <div class="tab" onclick="switchTab('table', this)">📋 出席表</div>
+        <div class="tab" onclick="switchTab('rank', this)">🏅 ランキング</div>
+      </div>
+
+      <div id="tab-chart">
+        <div class="chart-controls">
+          <button class="ctype-btn active" onclick="setChartView('person', this)">👤 人別出席数</button>
+          <button class="ctype-btn" onclick="setChartView('day', this)">📅 日別参加人数</button>
+        </div>
+        <div class="chart-wrap" id="chart-wrap">
+          <canvas id="myChart" role="img" aria-label="出席グラフ"></canvas>
+        </div>
+        <div class="legend" id="legend-area"></div>
+      </div>
+
+      <div id="tab-table" style="display:none;">
+        <div class="table-wrap">
+          <table id="attend-table"></table>
+        </div>
+      </div>
+
+      <div id="tab-rank" style="display:none;">
+        <div class="table-wrap">
+          <table id="rank-table"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>CSV・TSV・テキスト形式のファイルを読み込んで表やグラフを生成します。ファイルはブラウザ内で処理され、外部に送信されません。</footer>
+</div>
+
+<script>
+let attendanceData = {};
+let allDates = [];
+let allNames = [];
+let chartInstance = null;
+let currentView = 'person';
+
+const COLORS = ['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#4a3aa7','#e34948','#17a2b8','#6f42c1'];
+
+function onDragOver(e) { e.preventDefault(); document.getElementById('dropzone').classList.add('hover'); }
+function onDragLeave() { document.getElementById('dropzone').classList.remove('hover'); }
+function onDrop(e) { e.preventDefault(); onDragLeave(); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); }
+
+function handleFile(file) {
+  if (!file) return;
+  const eb = document.getElementById('error-box'); eb.innerHTML = '';
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const text = ev.target.result;
+      const mode = detectMode(text);
+      const result = mode === 'attendance' ? parseAttendance(text) : parseDelimited(text);
+      if (result.error) {
+        eb.innerHTML = `<div class="error-msg">⚠️ ${result.error}</div>`;
+        return;
+      }
+      attendanceData = result.data;
+      allDates = result.dates;
+      allNames = result.names;
+      showResult(file.name);
+    } catch(err) {
+      eb.innerHTML = `<div class="error-msg">解析エラー: ${err.message}</div>`;
+    }
+  };
+  reader.readAsText(file, 'UTF-8');
+}
+
+function detectMode(text) {
+  const lines = text.split(/\r?\n/).map(l => l.replace(/^#+\s*/, '').trim()).filter(l => l);
+  const dateCount = lines.filter(l => /^\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(l)).length;
+  if (dateCount >= 2) return 'attendance';
+  const firstLine = lines[0] || '';
+  return (firstLine.includes(',') || firstLine.includes('\t') || firstLine.includes(';')) ? 'csv' : 'attendance';
+}
+
+function parseAttendance(text) {
+  const lines = text.split(/\r?\n/).map(l => l.replace(/^#+\s*/, '').trim());
+  const data = {};
+  const dateSet = new Set();
+  const nameSet = new Set();
+  let currentDate = null;
+
+  for (const line of lines) {
+    if (!line) continue;
+    if (/^\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(line)) {
+      const m = line.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+      currentDate = `${m[1]}/${String(m[2]).padStart(2,'0')}/${String(m[3]).padStart(2,'0')}`;
+      dateSet.add(currentDate);
+      if (!data[currentDate]) data[currentDate] = new Set();
+    } else if (currentDate) {
+      const name = line.trim();
+      if (name && name.length <= 20 && !/^[#*\-=]/.test(name)) {
+        data[currentDate].add(name);
+        nameSet.add(name);
+      }
+    }
+  }
+
+  if (dateSet.size === 0) return { error: '日付（YYYY/MM/DD 形式）が見つかりませんでした' };
+  if (nameSet.size === 0) return { error: '名前データが見つかりませんでした' };
+
+  const dates = Array.from(dateSet).sort();
+  const names = Array.from(nameSet).sort();
+  return { data, dates, names };
+}
+
+function parseDelimited(text) {
+  const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) return { error: 'データが少なすぎます' };
+  const delim = detectDelimiter(lines[0]);
+  const parse = l => l.split(delim).map(c => c.trim().replace(/^["']|["']$/g,''));
+  const headers = parse(lines[0]);
+  const rows = lines.slice(1).map(l => parse(l));
+  const dateCol = headers.findIndex(h => /日付|date|日/i.test(h));
+  const nameCol = headers.findIndex(h => /名前|氏名|name|参加者/i.test(h));
+  if (dateCol < 0 || nameCol < 0) return { error: 'CSV形式の場合、「日付」「名前」などの列名が必要です' };
+  const data = {};
+  const dateSet = new Set();
+  const nameSet = new Set();
+  for (const row of rows) {
+    const d = (row[dateCol]||'').trim();
+    const n = (row[nameCol]||'').trim();
+    if (!d || !n) continue;
+    if (!data[d]) data[d] = new Set();
+    data[d].add(n);
+    dateSet.add(d);
+    nameSet.add(n);
+  }
+  return { data, dates: Array.from(dateSet).sort(), names: Array.from(nameSet).sort() };
+}
+
+function detectDelimiter(line) {
+  const counts = { ',': 0, '\t': 0, ';': 0 };
+  for (const c of line) if (counts[c] !== undefined) counts[c]++;
+  return Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0];
+}
+
+function countByPerson() {
+  const cnt = {};
+  for (const n of allNames) cnt[n] = 0;
+  for (const d of allDates) for (const n of attendanceData[d]) { if (cnt[n] !== undefined) cnt[n]++; }
+  return cnt;
+}
+
+function showResult(filename) {
+  document.getElementById('upload-area').style.display = 'none';
+  document.getElementById('result-area').style.display = 'block';
+  document.getElementById('file-name-label').textContent = filename;
+  const cnt = countByPerson();
+  const total = Object.values(cnt).reduce((a,b)=>a+b,0);
+  const maxCnt = Math.max(...Object.values(cnt));
+  const topPerson = Object.entries(cnt).find(([,v])=>v===maxCnt)?.[0] || '';
+  document.getElementById('data-summary').textContent = `${allDates.length}日分 ／ ${allNames.length}名 ／ 延べ${total}回`;
+  document.getElementById('stat-row').innerHTML = `
+    <div class="stat-card"><div class="label">開催日数</div><div class="value">${allDates.length}</div></div>
+    <div class="stat-card"><div class="label">参加人数</div><div class="value">${allNames.length}</div></div>
+    <div class="stat-card"><div class="label">延べ参加</div><div class="value">${total}</div></div>
+    <div class="stat-card"><div class="label">最多参加</div><div class="value" style="font-size:18px;">${topPerson}<small>${maxCnt}回</small></div></div>
+  `;
+  renderChart();
+  renderAttendTable();
+  renderRankTable();
+}
+
+function renderChart() {
+  const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const textColor = isDark ? '#c3c2b7' : '#52514e';
+  const gridColor = isDark ? '#2c2c2a' : '#e1e0d9';
+  if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+
+  let labels, values, ylabel;
+  if (currentView === 'person') {
+    const cnt = countByPerson();
+    const sorted = Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
+    labels = sorted.map(([n])=>n);
+    values = sorted.map(([,v])=>v);
+    ylabel = '出席回数';
+  } else {
+    labels = allDates.map(d => d.slice(5));
+    values = allDates.map(d => attendanceData[d].size);
+    ylabel = '参加人数';
+  }
+
+  const wrap = document.getElementById('chart-wrap');
+  wrap.style.height = Math.max(260, labels.length * 30 + 80) + 'px';
+
+  const canvas = document.getElementById('myChart');
+  canvas.setAttribute('aria-label', `${ylabel}の横棒グラフ`);
+
+  chartInstance = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: ylabel,
+        data: values,
+        backgroundColor: currentView === 'person'
+          ? labels.map((_,i) => COLORS[i % COLORS.length])
+          : '#2a78d6',
+        borderRadius: 4,
+        borderSkipped: false
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.parsed.x}回` } }
+      },
+      scales: {
+        x: {
+          ticks: { color: textColor, font: { size: 12 }, stepSize: 1 },
+          grid: { color: gridColor, lineWidth: 0.5 },
+          min: 0
+        },
+        y: {
+          ticks: { color: textColor, font: { size: 13 } },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+
+  const legend = document.getElementById('legend-area');
+  if (currentView === 'person') {
+    legend.innerHTML = labels.map((l,i)=>`<span class="legend-item"><span class="legend-dot" style="background:${COLORS[i%COLORS.length]}"></span>${l}</span>`).join('');
+  } else {
+    legend.innerHTML = `<span class="legend-item"><span class="legend-dot" style="background:#2a78d6"></span>${ylabel}</span>`;
+  }
+}
+
+function renderAttendTable() {
+  const t = document.getElementById('attend-table');
+  const shortDates = allDates.map(d => d.slice(5));
+  const cnt = countByPerson();
+  const sortedNames = [...allNames].sort((a,b) => (cnt[b]||0) - (cnt[a]||0));
+  const thead = `<thead><tr><th>名前</th>${shortDates.map(d=>`<th style="text-align:center;">${d}</th>`).join('')}<th style="text-align:center;">合計</th></tr></thead>`;
+  const tbody = `<tbody>${sortedNames.map(name => {
+    const cells = allDates.map(d =>
+      attendanceData[d].has(name)
+        ? `<td class="center"><span class="badge badge-yes">○</span></td>`
+        : `<td class="center"><span class="badge badge-no">－</span></td>`
+    ).join('');
+    return `<tr><td style="font-weight:500;">${name}</td>${cells}<td class="center" style="font-weight:500;">${cnt[name]}回</td></tr>`;
+  }).join('')}</tbody>`;
+  t.innerHTML = thead + tbody;
+}
+
+function renderRankTable() {
+  const cnt = countByPerson();
+  const sorted = Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
+  const total = allDates.length;
+  const t = document.getElementById('rank-table');
+  t.innerHTML = `<thead><tr>
+    <th style="width:48px;text-align:center;">順位</th>
+    <th>名前</th>
+    <th style="text-align:center;">出席数</th>
+    <th style="min-width:120px;">出席率</th>
+  </tr></thead>
+  <tbody>${sorted.map(([name, c], i) => {
+    const pct = Math.round(c / total * 100);
+    return `<tr>
+      <td style="color:var(--text-muted);font-size:13px;text-align:center;">${i+1}</td>
+      <td style="font-weight:500;">${name}</td>
+      <td style="text-align:center;">${c} / ${total}</td>
+      <td>${pct}%<div class="rank-bar-track"><div class="rank-bar-fill" style="width:${pct}%"></div></div></td>
+    </tr>`;
+  }).join('')}</tbody>`;
+}
+
+function setChartView(view, btn) {
+  currentView = view;
+  document.querySelectorAll('.ctype-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderChart();
+}
+
+function switchTab(tab, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  ['chart','table','rank'].forEach(id => {
+    document.getElementById('tab-'+id).style.display = id === tab ? 'block' : 'none';
+  });
+  if (tab === 'chart') renderChart();
+}
+
+function reset() {
+  if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+  attendanceData = {}; allDates = []; allNames = [];
+  document.getElementById('upload-area').style.display = 'block';
+  document.getElementById('result-area').style.display = 'none';
+  document.getElementById('error-box').innerHTML = '';
+  document.getElementById('fileInput').value = '';
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList[i===0?'add':'remove']('active'));
+  ['chart','table','rank'].forEach((id,i) => {
+    document.getElementById('tab-'+id).style.display = i===0 ? 'block' : 'none';
+  });
+}
+</script>
+</body>
+</html>
